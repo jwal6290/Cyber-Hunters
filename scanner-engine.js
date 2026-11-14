@@ -1063,7 +1063,7 @@
             const prefix = files.length > 1 ? "(" + (i + 1) + "/" + files.length + ") " : "";
             records.push(await scanFile(files[i], function (msg) { if (onProgress) onProgress(prefix + msg); }));
         }
-        records.forEach(saveRecord);
+        if (input.saveToHistory !== false) records.forEach(saveRecord);
         return records;
     }
 

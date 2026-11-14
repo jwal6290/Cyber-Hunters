@@ -31,9 +31,15 @@ analyzeButton.addEventListener("click", async function () {
     scannerStatus.textContent = "Analyzing…";
 
     try {
-        const records = await window.ScamShield.scan({ text: message, files: files }, function (msg) {
+        const saveToHistory = !document.getElementById("dontSaveScan").checked;
+        const records = await window.ScamShield.scan({ text: message, files: files, saveToHistory }, function (msg) {
             scannerStatus.textContent = msg;
         });
+        if (!saveToHistory) {
+            sessionStorage.setItem("scamshield.privateResults", JSON.stringify(records));
+            window.location.href = "results.html?private";
+            return;
+        }
         window.location.href = "results.html?ids=" + records.map(function (r) { return r.id; }).join(",");
     } catch (err) {
         console.error(err);

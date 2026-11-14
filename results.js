@@ -151,14 +151,17 @@
         }
         showView("progress");
         try {
-            const records = await S.scan({ text: text, files: selectedFiles }, function (msg) {
+            const saveToHistory = !$("dontSaveScan").checked;
+            const records = await S.scan({ text: text, files: selectedFiles, saveToHistory }, function (msg) {
                 $("progressText").textContent = msg;
             });
             selectedFiles = [];
             messageInput.value = "";
             renderFileList();
-            const ids = records.map(function (r) { return r.id; });
-            history.pushState(null, "", "results.html?ids=" + ids.join(","));
+            if (saveToHistory) {
+                const ids = records.map(function (r) { return r.id; });
+                history.pushState(null, "", "results.html?ids=" + ids.join(","));
+            }
             showBatch(records, 0);
         } catch (err) {
             console.error(err);
@@ -325,6 +328,22 @@
     /* ---------------- ROUTING ---------------- */
     function route() {
         const params = new URLSearchParams(location.search);
+        if (params.has("private")) {
+            history.replaceState(null, "", "results.html");
+            try {
+                const pending = sessionStorage.getItem("scamshield.privateResults");
+                sessionStorage.removeItem("scamshield.privateResults");
+                const records = JSON.parse(pending);
+                if (Array.isArray(records) && records.length) {
+                    $("dontSaveScan").checked = true;
+                    showBatch(records, 0);
+                    return;
+                }
+            } catch (err) {
+                console.error("Unable to open private scan results", err);
+            }
+            $("notFoundNote").hidden = false;
+        }
         const ids = (params.get("ids") || params.get("id") || "").split(",").filter(Boolean);
         if (!ids.length) {
             shownRecord = null;

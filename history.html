@@ -80,6 +80,15 @@
                 </div>
             </div>
 
+            <label for="historyRetention">Auto-delete scans</label>
+            <select id="historyRetention" class="risk-select" aria-describedby="retentionHelp">
+                <option value="0">Off</option>
+                <option value="7">After 7 days</option>
+                <option value="30">After 30 days</option>
+            </select>
+            <p class="scan-meta" id="retentionHelp">Applies to existing scans in this browser. Expired scans are removed when the site checks history.</p>
+            <p class="scan-meta" id="retentionStatus" role="status" hidden></p>
+
             <ul class="history-list" id="historyList"></ul>
 
             <div class="empty-state" id="emptyState" hidden>

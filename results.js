@@ -200,8 +200,40 @@
         });
     }
 
+    $("copySafeSummary").addEventListener("click", async function () {
+        const record = shownRecord;
+        if (!record) return;
+        const status = $("copySummaryStatus");
+        const titles = Array.from(new Set(record.indicators.map(function (indicator) { return indicator.title; })));
+        // Keep input-derived details out of the clipboard. The actions are fixed scanner advice.
+        const summary = [
+            "ScamShield scan summary",
+            LEVEL_TEXT[record.level].pill + " (" + record.score + "/100)",
+            "",
+            "Warning signs",
+            ...(titles.length ? titles.map(function (title) { return "- " + title; }) : ["- None flagged"]),
+            "",
+            "Recommended actions",
+            ...record.actions.map(function (action) {
+                return "- " + action.replace(/reportfraud\.ftc\.gov/g, "the FTC fraud reporting site");
+            })
+        ].join("\n");
+        let message;
+        try {
+            await navigator.clipboard.writeText(summary);
+            message = "Safe summary copied.";
+        } catch (err) {
+            message = "Couldn’t copy the summary. Check your browser’s clipboard permissions.";
+        }
+        if (shownRecord === record) {
+            status.textContent = message;
+            status.hidden = false;
+        }
+    });
+
     function renderRecord(r) {
         shownRecord = r;
+        $("copySummaryStatus").hidden = true;
         const L = LEVEL_TEXT[r.level];
         const thing = r.file ? "file" : "message";
 
@@ -228,6 +260,14 @@
                 li.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i><span><strong></strong> <span class="flag-detail"></span></span>';
                 li.querySelector("strong").textContent = ind.title;
                 li.querySelector(".flag-detail").textContent = "(" + ind.detail + ")";
+                const details = li.querySelector(".flag-detail");
+                details.style.overflowWrap = "anywhere";
+                (ind.destinations || []).forEach(function (link) {
+                    const label = link.visible
+                        ? "Visible text: " + link.visible + " · Destination: " + link.destination
+                        : "Destination: " + link.destination;
+                    details.append(document.createElement("br"), document.createTextNode(label));
+                });
                 flagList.appendChild(li);
             });
             if (r.indicators.length > MAX_SHOWN) {

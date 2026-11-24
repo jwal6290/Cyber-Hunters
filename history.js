@@ -163,10 +163,26 @@
     $("searchInput").addEventListener("input", function () { page = 1; render(); });
     $("riskFilter").addEventListener("change", function () { page = 1; render(); });
 
-    // Keep in sync if another tab adds a scan
-    window.addEventListener("storage", function (e) {
-        if (e.key === "scamshield-history") render();
+    const retention = $("historyRetention");
+    retention.value = String(S.getRetentionDays());
+    retention.addEventListener("change", function () {
+        const saved = S.setRetentionDays(Number(retention.value));
+        retention.value = String(S.getRetentionDays());
+        const status = $("retentionStatus");
+        status.textContent = saved ? "History setting saved." : "Couldn’t save the history setting in this browser.";
+        status.hidden = false;
+        page = 1;
+        render();
     });
+
+    window.addEventListener("storage", function (e) {
+        if (e.key === null || S.historyStorageKeys.includes(e.key)) {
+            retention.value = String(S.getRetentionDays());
+            render();
+        }
+    });
+
+    window.addEventListener("focus", render);
 
     render();
 })();

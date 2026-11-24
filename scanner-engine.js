@@ -9,6 +9,7 @@
     "use strict";
 
     const STORAGE_KEY = "scamshield-history";
+    const RETENTION_KEY = "scamshield-history-retention";
     const MAX_HISTORY = 200;
     const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15 MB
     const MAX_STORED_TEXT = 6000;
@@ -793,9 +794,19 @@
 
     function analyzeLinks(urls, anchorLinks) {
         const flags = [];
-        const seen = {};
-        const add = function (f) {
-            if (!seen[f.id]) { seen[f.id] = true; flags.push(f); }
+        const seen = new Map();
+        const add = function (flag, destination, visible) {
+            if (!seen.has(flag.id)) {
+                flag.destinations = [];
+                seen.set(flag.id, flag);
+                flags.push(flag);
+            }
+            const destinations = seen.get(flag.id).destinations;
+            if (destination && !destinations.some(function (link) {
+                return link.destination === destination && link.visible === visible;
+            })) {
+                destinations.push({ destination, visible });
+            }
         };
 
         const hosts = [];
@@ -810,10 +821,12 @@
 
         if (!hosts.length) return { flags: flags, hosts: [] };
 
-        add(indicator("link", "Unverified link", "may lead to a fake website", 12, "includes a link you can't verify"));
+        const unverified = indicator("link", "Unverified link", "may lead to a fake website", 12, "includes a link you can't verify");
+        hosts.forEach(function (h) { add(unverified, h.host); });
 
         hosts.forEach(function (h) {
             const host = h.host;
+            const addHostFlag = function (flag) { add(flag, host); };
             const tokens = host.split(/[.-]/);
             const tld = tokens[tokens.length - 1];
 
@@ -821,35 +834,35 @@
             Object.keys(BRANDS).forEach(function (brand) {
                 const inHost = tokens.indexOf(brand) >= 0 || (brand.length >= 5 && host.replace(/[.-]/g, "").indexOf(brand) >= 0);
                 if (inHost && !hostMatches(host, BRANDS[brand])) {
-                    add(indicator("lookalike", "Lookalike website address",
+                    addHostFlag(indicator("lookalike", "Lookalike website address",
                         host + " is not the official " + (BRAND_NAMES[brand] || brand) + " website", 30,
                         "links to a website that imitates " + (BRAND_NAMES[brand] || brand)));
                 }
             });
 
             if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || /^\[[0-9a-f:]+\]$/.test(host)) {
-                add(indicator("ip-link", "Link uses a raw IP address", host, 25, "links to a bare IP address instead of a named website"));
+                addHostFlag(indicator("ip-link", "Link uses a raw IP address", host, 25, "links to a bare IP address instead of a named website"));
             }
             if (host.indexOf("xn--") >= 0) {
-                add(indicator("punycode", "Disguised characters in link", "uses look-alike letters", 25, "uses look-alike characters to disguise a web address"));
+                addHostFlag(indicator("punycode", "Disguised characters in link", "uses look-alike letters", 25, "uses look-alike characters to disguise a web address"));
             }
             if (hostMatches(host, SHORTENERS)) {
-                add(indicator("shortener", "Shortened link", "hides the real destination", 16, "uses a shortened link that hides where it really goes"));
+                addHostFlag(indicator("shortener", "Shortened link", "hides the real destination", 16, "uses a shortened link that hides where it really goes"));
             }
             if (RISKY_TLDS.indexOf(tld) >= 0) {
-                add(indicator("risky-tld", "Unusual domain ending", "." + tld + " sites are often used by scammers", 15, "links to a domain ending (." + tld + ") that scammers often use"));
+                addHostFlag(indicator("risky-tld", "Unusual domain ending", "." + tld + " sites are often used by scammers", 15, "links to a domain ending (." + tld + ") that scammers often use"));
             }
             if (h.hasAt) {
-                add(indicator("at-link", "Misleading link format", "an @ sign hides the real address", 22, "uses a misleading link format"));
+                addHostFlag(indicator("at-link", "Misleading link format", "an @ sign hides the real address", 22, "uses a misleading link format"));
             }
             if (SUSPICIOUS_HOST_WORDS.test(host) && !Object.keys(BRANDS).some(function (b) { return hostMatches(host, BRANDS[b]); })) {
-                add(indicator("host-words", "Suspicious words in web address", "e.g. \"verify\", \"secure\", \"login\"", 10, "has a web address stuffed with words like \"secure\" or \"verify\""));
+                addHostFlag(indicator("host-words", "Suspicious words in web address", "e.g. \"verify\", \"secure\", \"login\"", 10, "has a web address stuffed with words like \"secure\" or \"verify\""));
             }
             if ((host.match(/-/g) || []).length >= 3 || host.split(".").length > 5) {
-                add(indicator("long-host", "Overly complicated web address", host, 8, "uses an unusually complicated web address"));
+                addHostFlag(indicator("long-host", "Overly complicated web address", host, 8, "uses an unusually complicated web address"));
             }
             if (h.protocol === "http:" && /^http:/i.test(h.raw)) {
-                add(indicator("no-https", "Insecure link", "doesn't use HTTPS", 6, "uses an insecure (non-HTTPS) link"));
+                addHostFlag(indicator("no-https", "Insecure link", "doesn't use HTTPS", 6, "uses an insecure (non-HTTPS) link"));
             }
         });
 
@@ -862,7 +875,7 @@
             if (s && t && s.host && t.host && s.host.replace(/^www\./, "") !== t.host.replace(/^www\./, "")) {
                 add(indicator("mismatch-link", "Link text doesn't match destination",
                     "shows " + s.host + " but opens " + t.host, 28,
-                    "shows one web address but actually links to another"));
+                    "shows one web address but actually links to another"), t.host, a.text.trim());
             }
         });
 
@@ -1044,7 +1057,7 @@
             notes: src.notes || [],
             score: analysis.score,
             level: analysis.level,
-            indicators: analysis.indicators.map(function (i) { return { id: i.id, title: i.title, detail: i.detail, severity: i.severity }; }),
+            indicators: analysis.indicators.map(function (i) { return { id: i.id, title: i.title, detail: i.detail, severity: i.severity, destinations: i.destinations }; }),
             explanation: analysis.explanation,
             actions: analysis.actions,
             links: analysis.links
@@ -1072,18 +1085,49 @@
     --------------------------------------------------------- */
     let memoryHistory = [];
 
-    function getHistory() {
+    function getRetentionDays() {
         try {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            const list = raw ? JSON.parse(raw) : [];
-            return Array.isArray(list) ? list : [];
+            const value = localStorage.getItem(RETENTION_KEY);
+            return value === "7" || value === "30" ? Number(value) : 0;
         } catch (e) {
-            return memoryHistory.slice();
+            return 0;
         }
     }
 
+    function setRetentionDays(days) {
+        if (![0, 7, 30].includes(days)) return false;
+        try {
+            localStorage.setItem(RETENTION_KEY, String(days));
+        } catch (e) {
+            return false;
+        }
+        getHistory();
+        return true;
+    }
+
+    function keepRecentScans(list) {
+        const days = getRetentionDays();
+        if (!days) return list;
+        const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+        return list.filter(function (record) { return !(Date.parse(record.createdAt) < cutoff); });
+    }
+
+    function getHistory() {
+        let list;
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            const stored = raw ? JSON.parse(raw) : [];
+            list = Array.isArray(stored) ? stored : [];
+        } catch (e) {
+            list = memoryHistory.slice();
+        }
+        const recent = keepRecentScans(list);
+        if (recent.length !== list.length) setHistory(recent);
+        return recent;
+    }
+
     function setHistory(list) {
-        memoryHistory = list.slice(0, MAX_HISTORY);
+        memoryHistory = keepRecentScans(list).slice(0, MAX_HISTORY);
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(memoryHistory));
         } catch (e) {
@@ -1136,6 +1180,9 @@
         analyze: analyze,
         findUrls: findUrls,
         getHistory: getHistory,
+        getRetentionDays: getRetentionDays,
+        setRetentionDays: setRetentionDays,
+        historyStorageKeys: [STORAGE_KEY, RETENTION_KEY],
         getRecord: getRecord,
         deleteRecord: deleteRecord,
         restoreRecord: restoreRecord,
